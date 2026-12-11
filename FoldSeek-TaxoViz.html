@@ -1,0 +1,1757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Universal Foldseek Taxonomy & E-value Tree Explorer</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; display: flex; flex-direction: column; height: 100vh; background: #f8fafc; color: #0f172a; }
+  header { background: #0f172a; color: #f8fafc; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-bottom: 1px solid #334155; }
+  header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 600; }
+  .control { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+  select, input[type="number"], input[type="text"], button { padding: 5px 7px; border-radius: 5px; border: 1px solid #475569; font-size: 12px; }
+  input[type="number"], input[type="text"] { background: #1e293b; color: white; }
+  input[type="number"] { width: 56px; }
+  #evalueInput { width: 72px; font-family: ui-monospace, SFMono-Regular, monospace; }
+  input[type="range"] { width: 88px; accent-color: #f59e0b; cursor: pointer; }
+  select { background: #1e293b; color: white; }
+  button { background: #2563eb; color: white; border: none; cursor: pointer; font-weight: 500; }
+  button:hover:not(:disabled) { background: #1d4ed8; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.secondary { background: #334155; }
+  button.secondary:hover:not(:disabled) { background: #475569; }
+  button.accent { background: #d97706; }
+  button.accent:hover:not(:disabled) { background: #b45309; }
+  button.success { background: #059669; }
+  button.success:hover:not(:disabled) { background: #047857; }
+  button.danger { background: #dc2626; }
+  button.danger:hover:not(:disabled) { background: #b91c1c; }
+  #stats-bar { background: #e2e8f0; padding: 6px 16px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #cbd5e1; gap: 12px; }
+  #main-area { flex: 1; display: flex; position: relative; overflow: hidden; }
+  #canvas-wrap { flex: 1; position: relative; overflow: hidden; cursor: grab; }
+  #canvas-wrap:active { cursor: grabbing; }
+  #drop-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(248,250,252,0.95); z-index: 10; text-align: center; padding: 20px; }
+  #drop-overlay.hidden { display: none; }
+  .drop-box { border: 2px dashed #94a3b8; border-radius: 12px; padding: 36px 50px; background: white; max-width: 500px; }
+
+  .link { fill: none; stroke: #cbd5e1; stroke-width: 1.4px; pointer-events: none; }
+  .link.highlighted { stroke-width: 2.3px; }
+  .link.dimmed { opacity: 0.18; }
+
+  .node { cursor: pointer; }
+  .node circle.hit-target { fill: transparent; stroke: none; pointer-events: all; }
+  .node circle.dot { stroke-width: 2px; transition: r 0.15s; }
+  .node:hover circle.dot { stroke-width: 3px; }
+  .node text {
+    font-size: 11px;
+    fill: #1e293b;
+    user-select: none;
+    paint-order: stroke;
+    stroke: #f8fafc;
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .node:hover text { fill: #0f172a; font-weight: 700 !important; }
+  .node.dimmed { opacity: 0.24; }
+
+  .legend { position: absolute; bottom: 14px; left: 14px; background: rgba(255,255,255,0.95); padding: 10px 14px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 11px; pointer-events: none; min-width: 220px; }
+  .legend-row { display: flex; align-items: center; gap: 7px; margin: 3px 0; }
+  .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .grad-bar { height: 10px; width: 100%; border-radius: 4px; margin: 6px 0 3px; background: linear-gradient(to right, #dc2626, #f59e0b, #10b981, #2563eb); }
+  .grad-labels { display: flex; justify-content: space-between; font-size: 10px; color: #475569; }
+  #tooltip { position: absolute; pointer-events: none; background: rgba(15, 23, 42, 0.96); color: #f8fafc; padding: 10px 12px; border-radius: 8px; font-size: 11.5px; max-width: 360px; box-shadow: 0 8px 20px rgba(0,0,0,0.25); z-index: 20; display: none; line-height: 1.45; }
+  #tooltip .tt-title { font-weight: 600; font-size: 12.5px; margin-bottom: 4px; color: #38bdf8; }
+  #tooltip .tt-hit { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 10.5px; border-top: 1px solid #334155; padding-top: 4px; margin-top: 4px; }
+  #tooltip .tt-hint { font-size: 10px; color: #94a3b8; margin-top: 6px; border-top: 1px dashed #334155; padding-top: 4px; }
+
+  /* Domain Summary & FASTA Export Side Panel */
+  #stats-panel { width: 390px; background: #ffffff; border-left: 1px solid #cbd5e1; padding: 14px; overflow-y: auto; font-size: 12px; display: none; flex-shrink: 0; }
+  #stats-panel.open { display: block; }
+  #stats-panel h2 { font-size: 14px; margin: 0 0 10px 0; display: flex; justify-content: space-between; align-items: center; color: #0f172a; }
+  .panel-section { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; }
+  .panel-section:last-child { border-bottom: none; }
+  .panel-section h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: #475569; margin: 0 0 8px 0; }
+  .prop-bar { display: flex; height: 14px; border-radius: 6px; overflow: hidden; background: #e2e8f0; margin-bottom: 6px; }
+  .prop-seg { height: 100%; transition: width 0.2s; }
+  .stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .stats-table th, .stats-table td { text-align: right; padding: 5px 4px; border-bottom: 1px solid #f1f5f9; }
+  .stats-table th:first-child, .stats-table td:first-child { text-align: left; }
+  .stats-table th { color: #64748b; font-weight: 600; font-size: 10.5px; }
+  .step-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; font-size: 11.5px; line-height: 1.5; margin-bottom: 8px; }
+  .step-box.pos-ctrl { background: #eff6ff; border-color: #bfdbfe; }
+  .step-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #334155; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+  .mwu-verdict { font-weight: 700; margin-top: 5px; }
+  .query-dom-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 11.5px; }
+  .query-dom-row select { flex: 1; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 11.5px; font-weight: 600; }
+  .note-small { font-size: 10.5px; color: #64748b; line-height: 1.4; margin-top: 6px; }
+  .warn-note { font-size: 10.5px; color: #b45309; margin-top: 4px; }
+  .export-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .export-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; }
+  .export-row select, .export-row input[type="number"] { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 11.5px; }
+  .export-row select { flex: 1; max-width: 225px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Foldseek Tree Explorer</h1>
+  <div class="control">
+    <button class="secondary" onclick="document.getElementById('fileInput').click()">Open Report</button>
+    <input type="file" id="fileInput" accept=".tsv,.txt,.tab,.m8" style="display:none">
+  </div>
+  <div class="control">
+    <button class="accent" onclick="document.getElementById('hitsInput').click()">Open Hits</button>
+    <input type="file" id="hitsInput" accept=".tsv,.txt,.tab,.m8" style="display:none">
+  </div>
+  <div class="control">
+    <label>Layout:</label>
+    <select id="layoutSelect">
+      <option value="rectangular">Rectangular</option>
+      <option value="circular">Circular</option>
+      <option value="radial">Radial / Unrooted</option>
+    </select>
+  </div>
+  <div class="control">
+    <label>Color:</label>
+    <select id="colorMode">
+      <option value="domain">Domain</option>
+      <option value="evalue">Best E-value</option>
+    </select>
+  </div>
+  <div class="control" id="evalueControl" style="display:none;">
+    <label for="evalueInput">E-val ≤</label>
+    <input type="range" id="evalueSlider" min="-60" max="0" step="1" value="0" title="Slide E-value cutoff (10^x; leftmost = 0 if present)">
+    <input type="text" id="evalueInput" value="All" title="Enter E-value (e.g. 0, 1e-20, 0.001, or All)">
+  </div>
+  <div class="control" id="covControl" style="display:none;">
+    <label for="minCov">Min Cov%:</label>
+    <input type="range" id="minCovSlider" min="0" max="100" step="1" value="0" title="Slide minimum query coverage %">
+    <input type="number" id="minCov" value="0" min="0" max="100" step="1">
+  </div>
+  <div class="control">
+    <label>Collapse:</label>
+    <select id="rankSelect">
+      <option value="none">Expand All</option>
+      <option value="superkingdom">Superkingdom</option>
+      <option value="kingdom">Kingdom</option>
+      <option value="phylum">Phylum</option>
+      <option value="class">Class</option>
+      <option value="order">Order</option>
+      <option value="family">Family</option>
+      <option value="genus">Genus</option>
+      <option value="species">Species</option>
+    </select>
+  </div>
+  <div class="control">
+    <label>Min Hits:</label>
+    <input type="number" id="minHits" value="1" min="1">
+  </div>
+  <div class="control">
+    <label><input type="checkbox" id="pruneSingle" checked> Compact</label>
+  </div>
+  <button class="secondary" id="toggleStatsBtn">Stats Panel</button>
+  <button class="secondary" id="fitBtn">Fit</button>
+  <button class="danger" id="resetBtn" title="Restore all hidden clades and reset filters">Reset</button>
+  <button class="success" id="downloadFastaBtn" disabled title="Download top sequences from the currently visible tree as FASTA">Top 5 FASTA</button>
+  <button id="exportSvgBtn">Export SVG</button>
+</header>
+
+<div id="stats-bar">
+  <span id="summaryText">No file loaded. Open a Foldseek taxonomyreport, then load the individual hits (.m8 / .tsv).</span>
+  <span>Click: collapse/expand • Right-click / Shift+Click: hide clade • Alt+Click: clade FASTA • Scroll: zoom</span>
+</div>
+
+<div id="main-area">
+  <div id="canvas-wrap">
+    <div id="drop-overlay">
+      <div class="drop-box">
+        <h2 style="margin-top:0; font-size:18px;">Drop Foldseek Taxonomy Report (.tsv / .m8)</h2>
+        <p style="color:#475569; font-size:13px; line-height:1.5;">
+          Step 1: Load your <code>taxonomyreport</code> file.<br>
+          Step 2: Click <strong>Open Hits</strong> to filter by E-value &amp; Coverage, check Positive Control + Outgroup statistics, and export Illustrator-ready SVGs.
+        </p>
+        <button onclick="document.getElementById('fileInput').click()" style="padding:8px 16px; font-size:13px;">Choose Report File</button>
+      </div>
+    </div>
+    <svg id="tree-svg" width="100%" height="100%"></svg>
+    <div id="tooltip"></div>
+    <div class="legend" id="legendBox"></div>
+  </div>
+
+  <aside id="stats-panel">
+    <h2>
+      <span>Domain Summary &amp; Export</span>
+      <button class="secondary" style="padding:2px 7px; font-size:11px;" onclick="toggleStatsPanel(false)">✕</button>
+    </h2>
+    <div id="stats-content">
+      <p style="color:#64748b;">Load a Foldseek hits file (.m8 / .tsv) to see domain distributions, Positive Control + Remaining-Two comparison, and FASTA export options.</p>
+    </div>
+  </aside>
+</div>
+
+<script>
+const STANDARD_RANKS = new Set(["superkingdom","kingdom","phylum","class","order","family","genus","species"]);
+const CANONICAL_DOMAINS = ["Eukaryota", "Archaea", "Bacteria"];
+const DOMAIN_LIST = ["Eukaryota", "Bacteria", "Archaea", "Viruses", "Other"];
+const DOMAIN_COLORS = {
+  "Eukaryota": "#2563eb",
+  "Bacteria": "#16a34a",
+  "Archaea": "#d97706",
+  "Viruses": "#dc2626",
+  "Other": "#64748b"
+};
+
+let currentRawText = "";
+let currentFileName = "report.tsv";
+let treeRootData = null;
+let totalClassified = 0;
+let totalUnclassified = 0;
+let parsedNodeCount = 0;
+
+let taxIdToDomain = new Map();
+let taxIdToName = new Map();
+let hiddenTaxIds = new Set();
+
+// Hits & filter state
+let allHits = [];
+let hitsByTaxId = new Map();
+let totalHitsLoaded = 0;
+let minLogExp = -50;
+let maxLogExp = 0;
+let hasZeroEvalue = false;
+let evalueCutoff = Infinity;
+let minCovCutoff = 0;
+
+// Positive Control selection: "auto" | "Eukaryota" | "Archaea" | "Bacteria"
+let queryDomainMode = "auto";
+
+// FASTA export settings
+let fastaTopN = 5;
+let fastaScope = "overall";
+let fastaSeqType = "full";
+
+const svg = d3.select("#tree-svg");
+const gZoom = svg.append("g").attr("id", "zoom-layer");
+const zoomBehavior = d3.zoom().scaleExtent([0.05, 8]).on("zoom", e => gZoom.attr("transform", e.transform));
+svg.call(zoomBehavior);
+
+const tooltip = document.getElementById("tooltip");
+
+function toggleStatsPanel(forceState) {
+  const panel = document.getElementById("stats-panel");
+  if (typeof forceState === "boolean") panel.classList.toggle("open", forceState);
+  else panel.classList.toggle("open");
+}
+
+function formatEvalue(ev) {
+  if (ev === null || ev === undefined) return "-";
+  if (ev === Infinity) return "All";
+  if (ev === 0) return "0";
+  if (ev >= 0.01 && ev < 1000) return Number(ev.toPrecision(3)).toString();
+  return ev.toExponential(1);
+}
+
+function formatCutoffLabel(ev, asciiOnly = false) {
+  if (ev === Infinity) return "All";
+  if (ev === 0) return "= 0";
+  return `${asciiOnly ? "<=" : "≤"} ${formatEvalue(ev)}`;
+}
+
+function formatPval(p) {
+  if (p < 0.001) return p.toExponential(2);
+  return p.toFixed(4);
+}
+
+// Always returns #rrggbb hex for 100% Adobe Illustrator compatibility
+function getEvalueColor(ev) {
+  if (ev === null || ev === undefined || totalHitsLoaded === 0) return "#cbd5e1";
+  if (ev === 0) return "#dc2626";
+  const floorEv = Math.pow(10, minLogExp);
+  const clamped = Math.max(ev, floorEv);
+  const logVal = Math.log10(clamped);
+  const span = Math.max(1, maxLogExp - minLogExp);
+  const t = Math.min(1, Math.max(0, (logVal - minLogExp) / span));
+  const c = d3.interpolateRgbBasis(["#dc2626", "#f59e0b", "#10b981", "#2563eb"])(t);
+  return d3.color(c).formatHex();
+}
+
+// Compute a node's Cartesian coordinates inside gZoom for any layout
+function getNodeXY(d, layout) {
+  if (layout === "rectangular") return { x: d.y, y: d.x };
+  if (d.depth === 0) return { x: 0, y: 0 };
+  const theta = d.x - Math.PI / 2;
+  return { x: d.y * Math.cos(theta), y: d.y * Math.sin(theta) };
+}
+
+function captureAnchor(d) {
+  if (!d) return null;
+  const layout = document.getElementById("layoutSelect").value;
+  const pos = getNodeXY(d, layout);
+  const t = d3.zoomTransform(svg.node());
+  return {
+    taxid: d.data.taxid,
+    screenX: t.x + t.k * pos.x,
+    screenY: t.y + t.k * pos.y
+  };
+}
+
+function parseReport(tsvText, minHits, compactChains) {
+  const lines = tsvText.split(/\r?\n/).filter(l => l.trim().length > 0);
+  let root = null;
+  const stack = [];
+  let nodeCount = 0;
+  totalClassified = 0;
+  totalUnclassified = 0;
+  taxIdToDomain = new Map();
+  taxIdToName = new Map();
+
+  for (const line of lines) {
+    const parts = line.split("\t");
+    if (parts.length < 6) continue;
+    const pct = parseFloat(parts[0]);
+    const clade = parseInt(parts[1], 10);
+    const direct = parseInt(parts[2], 10);
+    const rank = parts[3].trim();
+    const taxid = parts[4].trim();
+    const rawName = parts[5];
+
+    if (taxid === "0" || rank === "U") {
+      totalUnclassified = clade;
+      continue;
+    }
+    if (taxid === "1" || rank === "R") {
+      totalClassified = clade;
+    }
+    if (clade < minHits && taxid !== "1") continue;
+
+    const indent = rawName.length - rawName.trimStart().length;
+    const node = {
+      name: rawName.trim(),
+      pct, clade, direct, rank, taxid,
+      domain: "Other",
+      children: [],
+      directHits: [],
+      subtreePassingHits: [],
+      bestEvalue: null,
+      bestBitScore: null,
+      mappedHitCount: 0
+    };
+
+    while (stack.length && stack[stack.length - 1].indent >= indent) {
+      stack.pop();
+    }
+
+    if (stack.length === 0) {
+      root = node;
+    } else {
+      const parent = stack[stack.length - 1].node;
+      node.domain = DOMAIN_COLORS[parent.name] ? parent.name : parent.domain;
+      if (DOMAIN_COLORS[node.name]) node.domain = node.name;
+      parent.children.push(node);
+    }
+    taxIdToDomain.set(taxid, node.domain);
+    taxIdToName.set(taxid, node.name);
+    stack.push({ indent, node });
+    nodeCount++;
+  }
+
+  if (!root) return { root: null, nodeCount: 0 };
+
+  function compact(n) {
+    if (!n.children) return n;
+    n.children = n.children.map(compact);
+    while (compactChains && n.children.length === 1 && !STANDARD_RANKS.has(n.children[0].rank)) {
+      const onlyChild = n.children[0];
+      n.children = onlyChild.children || [];
+    }
+    return n;
+  }
+
+  return { root: compact(root), nodeCount };
+}
+
+function parseHits(tsvText) {
+  const lines = tsvText.split(/\r?\n/).filter(l => l.trim().length > 0);
+  const parsed = [];
+
+  for (const line of lines) {
+    const parts = line.split("\t");
+    if (parts.length < 15) continue;
+    const target = parts[1].trim();
+    const fident = parseFloat(parts[2]);
+    const qstart = parseInt(parts[6], 10);
+    const qend = parseInt(parts[7], 10);
+    const evalue = parseFloat(parts[11]);
+    const bits = parseFloat(parts[12]);
+    const qlen = parseInt(parts[13], 10);
+    const taxid = parts[parts.length - 2].trim();
+    const taxname = parts[parts.length - 1].trim();
+
+    if (!taxid || isNaN(evalue) || isNaN(bits)) continue;
+    const qcov = (qlen > 0 && !isNaN(qstart) && !isNaN(qend))
+      ? Math.min(100, Math.max(0, ((qend - qstart + 1) / qlen) * 100))
+      : 0;
+
+    let tseq = "";
+    const cand1 = (parts[parts.length - 3] || "").trim();
+    if (/^[A-Za-z*]+$/.test(cand1) && cand1.length >= 10) {
+      tseq = cand1;
+    } else if (parts.length >= 19 && /^[A-Za-z*]+$/.test(parts[18].trim())) {
+      tseq = parts[18].trim();
+    } else if (parts.length >= 18 && /^[A-Za-z*]+$/.test(parts[17].trim())) {
+      tseq = parts[17].trim();
+    }
+
+    let taln = "";
+    if (parts.length >= 17 && /^[A-Za-z*-]+$/.test(parts[16].trim())) {
+      taln = parts[16].trim().replace(/-/g, "");
+    }
+    if (!tseq && taln) tseq = taln;
+    if (!taln && tseq) taln = tseq;
+
+    parsed.push({ target, fident, evalue, bits, qcov, taxid, taxname, tseq, taln });
+  }
+
+  parsed.sort((a, b) => (a.evalue - b.evalue) || (b.bits - a.bits));
+  allHits = parsed;
+
+  hitsByTaxId = new Map();
+  let minNonZero = Infinity;
+  let maxEv = 0;
+  hasZeroEvalue = false;
+
+  for (const h of parsed) {
+    if (h.evalue === 0) hasZeroEvalue = true;
+    else if (h.evalue > 0 && h.evalue < minNonZero) minNonZero = h.evalue;
+    if (h.evalue > maxEv) maxEv = h.evalue;
+    if (!hitsByTaxId.has(h.taxid)) hitsByTaxId.set(h.taxid, []);
+    hitsByTaxId.get(h.taxid).push(h);
+  }
+
+  totalHitsLoaded = parsed.length;
+  minLogExp = minNonZero < Infinity ? Math.floor(Math.log10(minNonZero)) : -50;
+  maxLogExp = maxEv > 0 ? Math.max(0, Math.ceil(Math.log10(maxEv))) : 0;
+  if (minLogExp >= maxLogExp) minLogExp = maxLogExp - 10;
+}
+
+function hitPassesFilter(h) {
+  return h.evalue <= evalueCutoff && h.qcov >= minCovCutoff;
+}
+
+function annotateTreeWithHits(node) {
+  if (!node || hiddenTaxIds.has(node.taxid)) {
+    if (node) {
+      node.directHits = [];
+      node.subtreePassingHits = [];
+      node.bestEvalue = null;
+      node.bestBitScore = null;
+      node.mappedHitCount = 0;
+    }
+    return [];
+  }
+
+  const direct = (hitsByTaxId.get(node.taxid) || []).filter(hitPassesFilter);
+  node.directHits = direct;
+
+  let collected = [...direct];
+  const kids = node.children || node._children || [];
+  for (const c of kids) {
+    if (hiddenTaxIds.has(c.taxid)) continue;
+    const childHits = annotateTreeWithHits(c);
+    if (childHits.length) collected.push(...childHits);
+  }
+
+  collected.sort((a, b) => (a.evalue - b.evalue) || (b.bits - a.bits));
+  node.subtreePassingHits = collected;
+  node.mappedHitCount = collected.length;
+  node.bestEvalue = collected.length ? collected[0].evalue : null;
+  node.bestBitScore = collected.length ? collected[0].bits : null;
+  return collected;
+}
+
+function getSelectedFastaHits(specificNode = null) {
+  if (!treeRootData || totalHitsLoaded === 0) return [];
+
+  const n = Math.max(1, parseInt(fastaTopN, 10) || 5);
+  const seenTargets = new Set();
+  const selected = [];
+
+  function pushTopFromList(hitList, limit, sourceCladeLabel) {
+    let added = 0;
+    for (const h of hitList) {
+      if (added >= limit) break;
+      const seq = fastaSeqType === "aligned" ? h.taln : h.tseq;
+      if (!seq) continue;
+      if (seenTargets.has(h.target)) continue;
+      seenTargets.add(h.target);
+      selected.push({ ...h, seq, sourceClade: sourceCladeLabel });
+      added++;
+    }
+  }
+
+  if (specificNode) {
+    pushTopFromList(specificNode.subtreePassingHits || [], n, specificNode.name);
+    return selected;
+  }
+
+  if (fastaScope === "overall") {
+    pushTopFromList(treeRootData.subtreePassingHits || [], n, "Visible_Tree");
+  } else if (fastaScope === "perLeaf") {
+    const visibleRoot = d3.hierarchy(treeRootData, d =>
+      d.children ? d.children.filter(c => !hiddenTaxIds.has(c.taxid)) : null
+    );
+    const visibleLeaves = visibleRoot.leaves();
+    visibleLeaves.sort((a, b) => {
+      const evA = a.data.bestEvalue !== null ? a.data.bestEvalue : Infinity;
+      const evB = b.data.bestEvalue !== null ? b.data.bestEvalue : Infinity;
+      if (evA !== evB) return evA - evB;
+      return (b.data.bestBitScore || 0) - (a.data.bestBitScore || 0);
+    });
+    for (const leaf of visibleLeaves) {
+      pushTopFromList(leaf.data.subtreePassingHits || [], n, leaf.data.name);
+    }
+  } else if (fastaScope === "perDomain") {
+    const visibleHits = treeRootData.subtreePassingHits || [];
+    for (const dom of DOMAIN_LIST) {
+      const domHits = visibleHits.filter(h => (taxIdToDomain.get(h.taxid) || "Other") === dom);
+      pushTopFromList(domHits, n, dom);
+    }
+  }
+
+  return selected;
+}
+
+function downloadFasta(specificNode = null) {
+  const chosen = getSelectedFastaHits(specificNode);
+  if (chosen.length === 0) {
+    alert("No sequences available to download under the current filters and visible tree clades.");
+    return;
+  }
+
+  const lines = [];
+  chosen.forEach((h, idx) => {
+    const dom = taxIdToDomain.get(h.taxid) || "Other";
+    const org = (h.taxname || taxIdToName.get(h.taxid) || "Unknown").replace(/\s+/g, "_");
+    const cladeTag = (h.sourceClade || "").replace(/\s+/g, "_");
+    const header = `>${h.target} rank=${idx + 1} taxid=${h.taxid} organism=${org} domain=${dom} visible_point=${cladeTag} evalue=${formatEvalue(h.evalue)} bits=${h.bits} qcov=${h.qcov.toFixed(1)}%`;
+    lines.push(header);
+    for (let i = 0; i < h.seq.length; i += 80) {
+      lines.push(h.seq.slice(i, i + 80));
+    }
+  });
+
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const baseName = currentFileName.replace(/\.[^.]+$/, "");
+  const suffix = specificNode
+    ? specificNode.name.replace(/[^A-Za-z0-9_-]+/g, "_")
+    : `${fastaScope}_top${fastaTopN}`;
+  a.href = url;
+  a.download = `${baseName}_${suffix}.fasta`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Normal CDF approximation for Mann-Whitney U two-sided p-value (continuity + tie corrected)
+function erf(x) {
+  const sign = x >= 0 ? 1 : -1;
+  x = Math.abs(x);
+  const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741, a4 = -1.453152027, a5 = 1.061405429, p = 0.3275911;
+  const t = 1 / (1 + p * x);
+  const y = 1 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-x * x);
+  return sign * y;
+}
+
+function mannWhitneyU(arrA, arrB) {
+  const n1 = arrA.length, n2 = arrB.length;
+  if (n1 < 2 || n2 < 2) return null;
+
+  const combined = [
+    ...arrA.map(v => ({ v, g: 0 })),
+    ...arrB.map(v => ({ v, g: 1 }))
+  ].sort((a, b) => a.v - b.v);
+
+  let rankSumA = 0;
+  let tieCorrection = 0;
+  let i = 0;
+  const N = n1 + n2;
+
+  while (i < N) {
+    let j = i;
+    while (j + 1 < N && combined[j + 1].v === combined[i].v) j++;
+    const avgRank = (i + j) / 2 + 1;
+    const t = j - i + 1;
+    if (t > 1) tieCorrection += (t * t * t - t);
+    for (let k = i; k <= j; k++) {
+      if (combined[k].g === 0) rankSumA += avgRank;
+    }
+    i = j + 1;
+  }
+
+  const uA = rankSumA - (n1 * (n1 + 1)) / 2;
+  const uB = n1 * n2 - uA;
+  const winRateA = (uA / (n1 * n2)) * 100;
+  const meanU = (n1 * n2) / 2;
+  const varU = (n1 * n2 / 12) * ((N + 1) - tieCorrection / (N * (N - 1)));
+  if (varU <= 0) return { u: Math.min(uA, uB), uA, p: 1, z: 0, winRateA };
+
+  const diff = Math.abs(uA - meanU);
+  const z = Math.max(0, diff - 0.5) / Math.sqrt(varU);
+  const p = Math.max(0, Math.min(1, 1 - erf(z / Math.SQRT2)));
+  return { u: Math.min(uA, uB), uA, z, p, winRateA };
+}
+
+function detectBestCanonicalDomain(byDomain) {
+  let bestDom = null;
+  let bestEv = Infinity;
+  let bestBits = -Infinity;
+  let bestZeroCount = 0;
+
+  for (const dom of CANONICAL_DOMAINS) {
+    const list = byDomain.get(dom) || [];
+    if (list.length === 0) continue;
+    const ev = list[0].evalue;
+    const bits = Math.max(...list.map(h => h.bits));
+    const zc = list.filter(h => h.evalue === 0).length;
+
+    if (
+      bestDom === null ||
+      ev < bestEv ||
+      (ev === bestEv && bits > bestBits) ||
+      (ev === bestEv && bits === bestBits && zc > bestZeroCount)
+    ) {
+      bestDom = dom;
+      bestEv = ev;
+      bestBits = bits;
+      bestZeroCount = zc;
+    }
+  }
+  return { domain: bestDom || "Eukaryota", bestEv, bestBits };
+}
+
+function computeDomainStats() {
+  const passing = treeRootData ? (treeRootData.subtreePassingHits || []) : allHits.filter(hitPassesFilter);
+  const byDomain = new Map(DOMAIN_LIST.map(d => [d, []]));
+
+  for (const h of passing) {
+    const dom = taxIdToDomain.get(h.taxid) || "Other";
+    if (!byDomain.has(dom)) byDomain.set(dom, []);
+    byDomain.get(dom).push(h);
+  }
+  for (const list of byDomain.values()) {
+    list.sort((a, b) => (a.evalue - b.evalue) || (b.bits - a.bits));
+  }
+
+  const totalPass = passing.length;
+  const rows = [];
+
+  for (const dom of DOMAIN_LIST) {
+    const list = byDomain.get(dom);
+    if (list.length === 0) continue;
+    const pct = (list.length / totalPass) * 100;
+    const evs = list.map(h => h.evalue).sort((a, b) => a - b);
+    const bits = list.map(h => h.bits).sort((a, b) => a - b);
+    rows.push({
+      domain: dom,
+      color: DOMAIN_COLORS[dom],
+      count: list.length,
+      pct,
+      bestEv: evs[0],
+      medEv: d3.quantileSorted(evs, 0.5),
+      medBits: d3.quantileSorted(bits, 0.5),
+      q1Bits: d3.quantileSorted(bits, 0.25),
+      q3Bits: d3.quantileSorted(bits, 0.75)
+    });
+  }
+
+  // Step 1: Positive Control (Home Domain)
+  const autoBest = detectBestCanonicalDomain(byDomain);
+  const homeDomain = queryDomainMode === "auto" ? autoBest.domain : queryDomainMode;
+  const homeHits = byDomain.get(homeDomain) || [];
+  const homeZeroCount = homeHits.filter(h => h.evalue === 0).length;
+  const homeBestEv = homeHits.length ? homeHits[0].evalue : null;
+  const homeBestBits = homeHits.length ? Math.max(...homeHits.map(h => h.bits)) : null;
+  const homeMedBits = homeHits.length ? Math.round(d3.median(homeHits.map(h => h.bits))) : null;
+
+  const positiveControl = {
+    domain: homeDomain,
+    isAuto: queryDomainMode === "auto",
+    color: DOMAIN_COLORS[homeDomain],
+    n: homeHits.length,
+    zeroCount: homeZeroCount,
+    bestEv: homeBestEv,
+    bestBits: homeBestBits,
+    medBits: homeMedBits,
+    overallBestDomain: autoBest.domain,
+    overallBestEv: autoBest.bestEv,
+    mismatchNote: (autoBest.bestEv < Infinity && autoBest.domain !== homeDomain)
+      ? `Note: Overall #1 hit is in ${autoBest.domain} (E = ${formatEvalue(autoBest.bestEv)}; e.g., missing self-structure or HGT).`
+      : null
+  };
+
+  // Step 2: Remaining-Two Comparison (Mann-Whitney U on Bit Scores)
+  const [domA, domB] = CANONICAL_DOMAINS.filter(d => d !== homeDomain);
+  const bitsA = (byDomain.get(domA) || []).map(h => h.bits);
+  const bitsB = (byDomain.get(domB) || []).map(h => h.bits);
+  const mwu = mannWhitneyU(bitsA, bitsB);
+
+  let outgroup = {
+    domA, domB,
+    nA: bitsA.length, nB: bitsB.length,
+    valid: false
+  };
+
+  if (mwu) {
+    const medA = Math.round(d3.median(bitsA));
+    const medB = Math.round(d3.median(bitsB));
+    const pStr = formatPval(mwu.p);
+    const sig = mwu.p < 0.05;
+    let verdict = `No statistically significant difference between ${domA} and ${domB} (p = ${pStr}).`;
+    let color = "#475569";
+
+    if (sig && mwu.winRateA > 50) {
+      verdict = `Among the remaining two, query is significantly closer to ${domA} than ${domB} (p = ${pStr}).`;
+      color = DOMAIN_COLORS[domA];
+    } else if (sig && mwu.winRateA < 50) {
+      verdict = `Among the remaining two, query is significantly closer to ${domB} than ${domA} (p = ${pStr}).`;
+      color = DOMAIN_COLORS[domB];
+    }
+
+    outgroup = {
+      domA, domB,
+      nA: bitsA.length, nB: bitsB.length,
+      medA, medB,
+      u: mwu.u.toFixed(1),
+      winRateA: mwu.winRateA.toFixed(1),
+      p: mwu.p,
+      pStr,
+      verdict,
+      color,
+      valid: true
+    };
+  }
+
+  return { totalPass, rows, positiveControl, outgroup };
+}
+
+function updateFastaButtonLabel() {
+  const btn = document.getElementById("downloadFastaBtn");
+  btn.disabled = totalHitsLoaded === 0 || !treeRootData;
+  btn.textContent = fastaScope === "overall" ? `Top ${fastaTopN} FASTA` : `Download FASTA`;
+}
+
+function updateStatsPanel() {
+  const container = document.getElementById("stats-content");
+  updateFastaButtonLabel();
+
+  if (totalHitsLoaded === 0) {
+    container.innerHTML = `<p style="color:#64748b;">Load a Foldseek hits file (.m8 / .tsv) to see domain distributions, Positive Control + Remaining-Two comparison, and FASTA export options.</p>`;
+    return;
+  }
+
+  const stats = computeDomainStats();
+  const evText = formatCutoffLabel(evalueCutoff, false);
+  const previewFasta = getSelectedFastaHits();
+  const pc = stats.positiveControl;
+  const og = stats.outgroup;
+
+  let propBarHtml = `<div class="prop-bar">`;
+  for (const r of stats.rows) {
+    propBarHtml += `<div class="prop-seg" style="width:${r.pct}%; background:${r.color}" title="${r.domain}: ${r.count} (${r.pct.toFixed(1)}%)"></div>`;
+  }
+  propBarHtml += `</div>`;
+
+  let rowsHtml = "";
+  for (const r of stats.rows) {
+    const isHome = r.domain === pc.domain;
+    rowsHtml += `
+      <tr style="${isHome ? "background:#eff6ff;" : ""}">
+        <td><span class="swatch" style="background:${r.color}; margin-right:5px;"></span><strong>${r.domain}</strong>${isHome ? " <span style='font-size:9.5px; color:#2563eb;'>(PC)</span>" : ""}</td>
+        <td>${r.count} (${r.pct.toFixed(1)}%)</td>
+        <td>${formatEvalue(r.bestEv)}</td>
+        <td>${formatEvalue(r.medEv)}</td>
+        <td>${Math.round(r.medBits)} <span style="color:#94a3b8;">(${Math.round(r.q1Bits)}-${Math.round(r.q3Bits)})</span></td>
+      </tr>
+    `;
+  }
+
+  const pcDetails = pc.n > 0
+    ? `<div>Best match in <strong style="color:${pc.color};">${pc.domain}</strong>: E-val = <strong>${formatEvalue(pc.bestEv)}</strong> | Best Bits = <strong>${pc.bestBits}</strong></div>
+       <div>Passing hits: <strong>${pc.n}</strong> | Exact <code>E = 0</code> hits: <strong>${pc.zeroCount}</strong> | Med Bits: ${pc.medBits}</div>`
+    : `<div style="color:#64748b;">No passing hits in <strong>${pc.domain}</strong> under current filters.</div>`;
+
+  const pcBoxHtml = `
+    <div class="step-box pos-ctrl">
+      <div class="step-label">
+        <span>Step 1 - Positive Control (${pc.domain})</span>
+        <span style="font-weight:500; color:#475569;">${pc.isAuto ? "Auto-detected" : "Manual"}</span>
+      </div>
+      ${pcDetails}
+      ${pc.mismatchNote ? `<div class="warn-note">${pc.mismatchNote}</div>` : ""}
+    </div>
+  `;
+
+  let ogBoxHtml = "";
+  if (og.valid) {
+    ogBoxHtml = `
+      <div class="step-box">
+        <div class="step-label">
+          <span>Step 2 - Remaining-Two Comparison</span>
+          <span style="font-weight:500; color:#475569;">Bit Score</span>
+        </div>
+        <div><strong style="color:${DOMAIN_COLORS[og.domA]};">${og.domA}</strong> (n=${og.nA}, med=${og.medA}) vs <strong style="color:${DOMAIN_COLORS[og.domB]};">${og.domB}</strong> (n=${og.nB}, med=${og.medB})</div>
+        <div>Mann-Whitney U = <strong>${og.u}</strong> | P(${og.domA}&gt;${og.domB}) = <strong>${og.winRateA}%</strong> | p = <strong>${og.pStr}</strong></div>
+        <div class="mwu-verdict" style="color:${og.color};">${og.verdict}</div>
+      </div>
+    `;
+  } else {
+    ogBoxHtml = `
+      <div class="step-box">
+        <div class="step-label"><span>Step 2 - Remaining-Two Comparison (${og.domA} vs ${og.domB})</span></div>
+        <div style="color:#64748b;">Need ≥ 2 visible passing hits in both ${og.domA} (n=${og.nA}) and ${og.domB} (n=${og.nB}) to run Mann-Whitney U test.</div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    <div class="panel-section">
+      <h3>Download Sequences from Visible Tree</h3>
+      <div class="export-box">
+        <div class="export-row">
+          <label for="fastaTopNInput"><strong>Top N:</strong></label>
+          <input type="number" id="fastaTopNInput" value="${fastaTopN}" min="1" max="500">
+        </div>
+        <div class="export-row">
+          <label for="fastaScopeSelect"><strong>Scope:</strong></label>
+          <select id="fastaScopeSelect">
+            <option value="overall" ${fastaScope === "overall" ? "selected" : ""}>Top N overall (visible tree)</option>
+            <option value="perLeaf" ${fastaScope === "perLeaf" ? "selected" : ""}>Top N per visible leaf / collapsed clade</option>
+            <option value="perDomain" ${fastaScope === "perDomain" ? "selected" : ""}>Top N per visible domain</option>
+          </select>
+        </div>
+        <div class="export-row">
+          <label for="fastaSeqTypeSelect"><strong>Sequence:</strong></label>
+          <select id="fastaSeqTypeSelect">
+            <option value="full" ${fastaSeqType === "full" ? "selected" : ""}>Full target sequence</option>
+            <option value="aligned" ${fastaSeqType === "aligned" ? "selected" : ""}>Aligned region only (ungapped)</option>
+          </select>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
+          <span style="font-size:11px; color:#166534;">Ready: <strong>${previewFasta.length}</strong> unique sequence${previewFasta.length === 1 ? "" : "s"}</span>
+          <button class="success" id="panelDownloadFastaBtn" ${previewFasta.length === 0 ? "disabled" : ""}>Download .FASTA</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <h3>Positive Control &amp; Outgroup Affinity</h3>
+      <div class="query-dom-row">
+        <label for="queryDomainSelect"><strong>Query Domain:</strong></label>
+        <select id="queryDomainSelect">
+          <option value="auto" ${queryDomainMode === "auto" ? "selected" : ""}>Auto-detect (from E=0 / best hit)</option>
+          <option value="Eukaryota" ${queryDomainMode === "Eukaryota" ? "selected" : ""}>Eukaryota (test Archaea vs Bacteria)</option>
+          <option value="Archaea" ${queryDomainMode === "Archaea" ? "selected" : ""}>Archaea (test Eukaryota vs Bacteria)</option>
+          <option value="Bacteria" ${queryDomainMode === "Bacteria" ? "selected" : ""}>Bacteria (test Eukaryota vs Archaea)</option>
+        </select>
+      </div>
+      ${pcBoxHtml}
+      ${ogBoxHtml}
+      <div class="note-small">
+        Tip: Set <strong>Min Cov%</strong> (e.g., 50%) to remove short single-domain paralogs before interpreting the Mann-Whitney U test.
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <h3>Visible Passing Hits (${stats.totalPass} / ${totalHitsLoaded})</h3>
+      <div style="font-size:11px; color:#475569; margin-bottom:6px;">Filter: E-val ${evText} • Query Cov ≥ ${minCovCutoff}%${hiddenTaxIds.size ? ` • ${hiddenTaxIds.size} clade(s) hidden` : ""}</div>
+      ${stats.totalPass > 0 ? propBarHtml : `<div style="color:#94a3b8;">No hits pass current filters.</div>`}
+    </div>
+
+    <div class="panel-section">
+      <h3>Domain Breakdown</h3>
+      <table class="stats-table">
+        <thead>
+          <tr>
+            <th>Domain</th>
+            <th>Hits</th>
+            <th>Best E</th>
+            <th>Med E</th>
+            <th>Med Bits (IQR)</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml || `<tr><td colspan="5" style="text-align:center; color:#94a3b8;">No passing hits</td></tr>`}</tbody>
+      </table>
+    </div>
+  `;
+
+  document.getElementById("fastaTopNInput").addEventListener("input", e => {
+    fastaTopN = Math.max(1, parseInt(e.target.value, 10) || 1);
+    updateStatsPanel();
+  });
+  document.getElementById("fastaScopeSelect").addEventListener("change", e => {
+    fastaScope = e.target.value;
+    updateStatsPanel();
+  });
+  document.getElementById("fastaSeqTypeSelect").addEventListener("change", e => {
+    fastaSeqType = e.target.value;
+    updateStatsPanel();
+  });
+  document.getElementById("panelDownloadFastaBtn").addEventListener("click", () => downloadFasta());
+  document.getElementById("queryDomainSelect").addEventListener("change", e => {
+    queryDomainMode = e.target.value;
+    updateStatsPanel();
+  });
+}
+
+function applyRankCollapse(node, targetRank) {
+  if (!node) return;
+  const kids = node.children || node._children;
+  if (!kids || kids.length === 0) return;
+
+  if (targetRank !== "none" && node.rank === targetRank) {
+    node._children = kids;
+    node.children = null;
+  } else {
+    node.children = kids;
+    node._children = null;
+    node.children.forEach(c => applyRankCollapse(c, targetRank));
+  }
+}
+
+function updateResetButton() {
+  const btn = document.getElementById("resetBtn");
+  btn.textContent = hiddenTaxIds.size > 0 ? `Reset (${hiddenTaxIds.size} hidden)` : "Reset";
+}
+
+function hideClade(event, d) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (d.depth === 0) return;
+  // Anchor on parent node so hiding a clade preserves current zoom & screen position
+  const anchor = captureAnchor(d.parent);
+  hiddenTaxIds.add(d.data.taxid);
+  hideTooltip();
+  updateResetButton();
+  updateSummary(parsedNodeCount);
+  render(false, anchor);
+}
+
+function resetAll() {
+  if (!currentRawText) return;
+  hiddenTaxIds.clear();
+  document.getElementById("minHits").value = 1;
+  document.getElementById("pruneSingle").checked = true;
+  document.getElementById("rankSelect").value = "none";
+  document.getElementById("minCov").value = 0;
+  document.getElementById("minCovSlider").value = 0;
+  minCovCutoff = 0;
+  queryDomainMode = "auto";
+
+  if (totalHitsLoaded > 0) {
+    document.getElementById("evalueSlider").value = maxLogExp;
+    document.getElementById("evalueInput").value = "All";
+    evalueCutoff = Infinity;
+  }
+
+  updateResetButton();
+  processNewFile(currentRawText, currentFileName, false);
+}
+
+function updateLegend() {
+  const mode = document.getElementById("colorMode").value;
+  const box = document.getElementById("legendBox");
+  const arrowSvg = `<svg width="8" height="8" viewBox="0 0 8 8" style="vertical-align:middle;"><polygon points="1,1 7,4 1,7" fill="#334155"/></svg>`;
+  if (mode === "evalue" && totalHitsLoaded > 0) {
+    const cutoffText = formatCutoffLabel(evalueCutoff, false);
+    const leftBound = hasZeroEvalue ? "0 (Best)" : `1e${minLogExp} (Best)`;
+    box.innerHTML = `
+      <strong>Best E-value (${cutoffText}, Cov ≥ ${minCovCutoff}%)</strong>
+      <div class="grad-bar"></div>
+      <div class="grad-labels"><span>${leftBound}</span><span>Mid</span><span>1e${maxLogExp} (Weak)</span></div>
+      <div class="legend-row" style="margin-top:6px;"><span class="swatch" style="background:#cbd5e1"></span> No passing hit</div>
+      <div class="legend-row" style="color:#475569; font-size:10px;">Solid = collapsed/hit | ${arrowSvg} = collapsed</div>
+    `;
+  } else {
+    box.innerHTML = `
+      <strong>Domains (Solid / ${arrowSvg} = collapsed)</strong>
+      <div class="legend-row"><span class="swatch" style="background:#2563eb"></span> Eukaryota</div>
+      <div class="legend-row"><span class="swatch" style="background:#16a34a"></span> Bacteria</div>
+      <div class="legend-row"><span class="swatch" style="background:#d97706"></span> Archaea</div>
+      <div class="legend-row"><span class="swatch" style="background:#dc2626"></span> Viruses</div>
+      <div class="legend-row"><span class="swatch" style="background:#64748b"></span> Root / Other</div>
+    `;
+  }
+}
+
+function showTooltip(event, d) {
+  const data = d.data;
+  let html = `<div class="tt-title">${data.name}</div>`;
+  html += `<div>Rank: <strong>${data.rank}</strong> | TaxID: ${data.taxid}</div>`;
+  html += `<div>Report Clade Hits: <strong>${data.clade.toLocaleString()}</strong> (${data.pct.toFixed(2)}%)</div>`;
+
+  if (totalHitsLoaded > 0) {
+    if (data.bestEvalue !== null) {
+      html += `<div>Passing Hits: <strong>${data.mappedHitCount}</strong> | Best E: <strong>${formatEvalue(data.bestEvalue)}</strong> (Bits: ${data.bestBitScore})</div>`;
+      if (data.directHits.length > 0) {
+        const preview = data.directHits.slice(0, 6);
+        for (const h of preview) {
+          html += `<div class="tt-hit">${h.target} | E: <strong>${formatEvalue(h.evalue)}</strong> | Bits: ${h.bits} | Cov: ${h.qcov.toFixed(0)}%</div>`;
+        }
+        if (data.directHits.length > 6) {
+          html += `<div class="tt-hit">...and ${data.directHits.length - 6} more direct hits</div>`;
+        }
+      }
+    } else {
+      html += `<div style="color:#94a3b8; margin-top:4px;">No hits pass current E-value / Coverage filters.</div>`;
+    }
+  }
+
+  const hints = [];
+  if (data.children || data._children) hints.push("Click: collapse / expand branch");
+  if (d.depth > 0) hints.push("Right-click / Shift+Click: hide clade");
+  if (totalHitsLoaded > 0 && data.mappedHitCount > 0) hints.push(`Alt+Click: download top ${fastaTopN} clade FASTA`);
+  if (hints.length > 0) {
+    html += `<div class="tt-hint">${hints.join("<br>")}</div>`;
+  }
+
+  tooltip.innerHTML = html;
+  tooltip.style.display = "block";
+  moveTooltip(event);
+}
+
+function moveTooltip(event) {
+  const wrap = document.getElementById("canvas-wrap").getBoundingClientRect();
+  let x = event.clientX - wrap.left + 14;
+  let y = event.clientY - wrap.top + 14;
+  if (x + 360 > wrap.width) x = event.clientX - wrap.left - 370;
+  if (y + 190 > wrap.height) y = event.clientY - wrap.top - 170;
+  tooltip.style.left = Math.max(8, x) + "px";
+  tooltip.style.top = Math.max(8, y) + "px";
+}
+
+function hideTooltip() {
+  tooltip.style.display = "none";
+}
+
+function render(shouldFit = true, anchor = null) {
+  if (!treeRootData) return;
+  annotateTreeWithHits(treeRootData);
+  updateLegend();
+  updateStatsPanel();
+
+  const layout = document.getElementById("layoutSelect").value;
+  const colorMode = document.getElementById("colorMode").value;
+  const useEvalueColors = colorMode === "evalue" && totalHitsLoaded > 0;
+
+  gZoom.selectAll("*").remove();
+  const gLinks = gZoom.append("g").attr("id", "Tree_Branches");
+  const gNodes = gZoom.append("g").attr("id", "Tree_Nodes");
+
+  const root = d3.hierarchy(treeRootData, d =>
+    d.children ? d.children.filter(c => !hiddenTaxIds.has(c.taxid)) : null
+  );
+  const visibleLeaves = root.leaves().length;
+  const radiusScale = d3.scaleSqrt().domain([1, Math.max(10, totalClassified)]).range([4, 14]);
+
+  const nodeColor = d => useEvalueColors ? getEvalueColor(d.data.bestEvalue) : DOMAIN_COLORS[d.data.domain];
+  const isDimmed = d => useEvalueColors && d.data.bestEvalue === null;
+  const hasVisibleKids = d => !!(d.children && d.children.length > 0);
+  const isCollapsed = d => !!(d.data._children && d.data._children.length > 0);
+
+  // Pure ASCII label (collapsed arrow is drawn as a real SVG vector <polygon> instead of a Unicode glyph)
+  const formatLabel = d => {
+    const evTag = (totalHitsLoaded > 0 && d.data.bestEvalue !== null) ? `[${formatEvalue(d.data.bestEvalue)}] ` : "";
+    return `${evTag}${d.data.name} (${d.data.clade.toLocaleString()})`;
+  };
+
+  const handleNodeClick = (event, d) => {
+    if (event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      downloadFasta(d.data);
+    } else if (event.shiftKey) {
+      hideClade(event, d);
+    } else {
+      toggleNode(d);
+    }
+  };
+
+  const isStrongHit = d => useEvalueColors && d.data.bestEvalue !== null && d.data.bestEvalue <= 1e-20;
+
+  if (layout === "rectangular") {
+    const rowSpacing = 28;
+    const colSpacing = 235;
+    d3.tree().nodeSize([rowSpacing, colSpacing])(root);
+
+    gLinks.selectAll(".link")
+      .data(root.links())
+      .join("path")
+      .attr("class", d => `link ${isDimmed(d.target) ? "dimmed" : (useEvalueColors ? "highlighted" : "")}`)
+      .attr("fill", "none")
+      .attr("stroke", d => useEvalueColors && d.target.data.bestEvalue !== null ? getEvalueColor(d.target.data.bestEvalue) : "#cbd5e1")
+      .attr("stroke-width", d => (!isDimmed(d.target) && useEvalueColors) ? 2.3 : 1.4)
+      .attr("d", d3.linkHorizontal().x(d => d.y).y(d => d.x));
+
+    const nodes = gNodes.selectAll(".node")
+      .data(root.descendants())
+      .join("g")
+      .attr("class", d => `node ${isDimmed(d) ? "dimmed" : ""}`)
+      .attr("transform", d => `translate(${d.y},${d.x})`)
+      .on("click", handleNodeClick)
+      .on("contextmenu", hideClade)
+      .on("mouseenter", showTooltip)
+      .on("mousemove", moveTooltip)
+      .on("mouseleave", hideTooltip);
+
+    nodes.append("circle")
+      .attr("class", "hit-target")
+      .attr("r", d => Math.max(12, radiusScale(d.data.clade) + 5));
+
+    nodes.append("circle")
+      .attr("class", "dot")
+      .attr("r", d => radiusScale(d.data.clade))
+      .attr("fill", d => (isCollapsed(d) || (useEvalueColors && d.data.directHits.length > 0)) ? nodeColor(d) : "#ffffff")
+      .attr("stroke", nodeColor)
+      .attr("stroke-width", 2);
+
+    // Draw vector triangle arrow for collapsed clades (no font glyph needed)
+    nodes.filter(isCollapsed)
+      .append("polygon")
+      .attr("class", "collapse-arrow")
+      .attr("points", d => {
+        const r = radiusScale(d.data.clade);
+        const x0 = r + 5;
+        return `${x0.toFixed(1)},-3.5 ${(x0 + 6).toFixed(1)},0 ${x0.toFixed(1)},3.5`;
+      })
+      .attr("fill", nodeColor)
+      .attr("stroke", "none");
+
+    nodes.append("text")
+      .attr("x", d => {
+        const r = radiusScale(d.data.clade);
+        if (hasVisibleKids(d)) return -(r + 3);
+        return isCollapsed(d) ? (r + 15) : (r + 7);
+      })
+      .attr("y", d => hasVisibleKids(d) ? -(radiusScale(d.data.clade) + 5) : 0)
+      .attr("dy", d => hasVisibleKids(d) ? "0" : "3.5")
+      .attr("text-anchor", d => hasVisibleKids(d) ? "end" : "start")
+      .attr("font-weight", d => (isStrongHit(d) || isCollapsed(d)) ? "700" : "400")
+      .text(formatLabel);
+
+  } else {
+    const radius = Math.max(360, visibleLeaves * 7.2);
+    const treeGen = layout === "circular"
+      ? d3.cluster().size([2 * Math.PI, radius]).separation((a, b) => (a.parent === b.parent ? 1.1 : 1.8))
+      : d3.tree().size([2 * Math.PI, radius]).separation((a, b) => (a.parent === b.parent ? 1.2 : 2.2) / Math.max(1, a.depth));
+
+    treeGen(root);
+
+    gLinks.selectAll(".link")
+      .data(root.links())
+      .join("path")
+      .attr("class", d => `link ${isDimmed(d.target) ? "dimmed" : (useEvalueColors ? "highlighted" : "")}`)
+      .attr("fill", "none")
+      .attr("stroke", d => useEvalueColors && d.target.data.bestEvalue !== null ? getEvalueColor(d.target.data.bestEvalue) : "#cbd5e1")
+      .attr("stroke-width", d => (!isDimmed(d.target) && useEvalueColors) ? 2.3 : 1.4)
+      .attr("d", d3.linkRadial().angle(d => d.x).radius(d => d.y));
+
+    const nodes = gNodes.selectAll(".node")
+      .data(root.descendants())
+      .join("g")
+      .attr("class", d => `node ${isDimmed(d) ? "dimmed" : ""}`)
+      .attr("transform", d => d.depth === 0 ? "translate(0,0)" : `rotate(${d.x * 180 / Math.PI - 90}) translate(${d.y},0)`)
+      .on("click", handleNodeClick)
+      .on("contextmenu", hideClade)
+      .on("mouseenter", showTooltip)
+      .on("mousemove", moveTooltip)
+      .on("mouseleave", hideTooltip);
+
+    nodes.append("circle")
+      .attr("class", "hit-target")
+      .attr("r", d => Math.max(12, radiusScale(d.data.clade) + 5));
+
+    nodes.append("circle")
+      .attr("class", "dot")
+      .attr("r", d => radiusScale(d.data.clade))
+      .attr("fill", d => (isCollapsed(d) || (useEvalueColors && d.data.directHits.length > 0)) ? nodeColor(d) : "#ffffff")
+      .attr("stroke", nodeColor)
+      .attr("stroke-width", 2);
+
+    // Outward vector triangle arrow on collapsed nodes
+    nodes.filter(isCollapsed)
+      .append("polygon")
+      .attr("class", "collapse-arrow")
+      .attr("points", d => {
+        const r = radiusScale(d.data.clade);
+        const x0 = r + 5;
+        return `${x0.toFixed(1)},-3.5 ${(x0 + 6).toFixed(1)},0 ${x0.toFixed(1)},3.5`;
+      })
+      .attr("fill", nodeColor)
+      .attr("stroke", "none");
+
+    nodes.append("text")
+      .attr("x", d => {
+        if (d.depth === 0) return 0;
+        const r = radiusScale(d.data.clade);
+        const padOut = isCollapsed(d) ? (r + 15) : (r + 7);
+        if (!hasVisibleKids(d)) return d.x < Math.PI ? padOut : -padOut;
+        return d.x < Math.PI ? -(r + 5) : (r + 5);
+      })
+      .attr("y", d => d.depth === 0 ? -(radiusScale(d.data.clade) + 7) : 0)
+      .attr("dy", d => {
+        if (d.depth === 0) return "0";
+        if (!hasVisibleKids(d)) return "3.5";
+        return d.x < Math.PI ? "-6" : "12";
+      })
+      .attr("text-anchor", d => {
+        if (d.depth === 0) return "middle";
+        if (!hasVisibleKids(d)) return d.x < Math.PI ? "start" : "end";
+        return d.x < Math.PI ? "end" : "start";
+      })
+      .attr("transform", d => (d.depth > 0 && d.x >= Math.PI) ? "rotate(180)" : null)
+      .attr("font-weight", d => (isStrongHit(d) || isCollapsed(d)) ? "700" : "400")
+      .text(formatLabel);
+  }
+
+  if (shouldFit) {
+    fitToScreen();
+  } else if (anchor) {
+    // Keep exact zoom level and pin the anchored node back to its pre-click screen coordinates
+    const match = root.descendants().find(n => n.data.taxid === anchor.taxid);
+    if (match) {
+      const pos = getNodeXY(match, layout);
+      const t = d3.zoomTransform(svg.node());
+      const newTx = anchor.screenX - t.k * pos.x;
+      const newTy = anchor.screenY - t.k * pos.y;
+      svg.call(zoomBehavior.transform, d3.zoomIdentity.translate(newTx, newTy).scale(t.k));
+    }
+  }
+}
+
+function fitToScreen() {
+  const wrap = document.getElementById("canvas-wrap");
+  const bbox = gZoom.node().getBBox();
+  if (!bbox.width || !bbox.height) return;
+  const pad = 64;
+  const scale = Math.min(
+    (wrap.clientWidth - pad) / bbox.width,
+    (wrap.clientHeight - pad) / bbox.height,
+    1.2
+  );
+  const tx = wrap.clientWidth / 2 - scale * (bbox.x + bbox.width / 2);
+  const ty = wrap.clientHeight / 2 - scale * (bbox.y + bbox.height / 2);
+  svg.transition().duration(300).call(zoomBehavior.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+}
+
+function toggleNode(d) {
+  const dataNode = d.data;
+  const hasToggleable = (dataNode.children && dataNode.children.length > 0) ||
+                        (dataNode._children && dataNode._children.length > 0);
+  if (!hasToggleable) return; // Clicking a leaf node does nothing
+
+  // Remember this node's screen position so collapsing/expanding keeps zoom & cursor alignment
+  const anchor = captureAnchor(d);
+
+  if (dataNode.children) {
+    dataNode._children = dataNode.children;
+    dataNode.children = null;
+  } else if (dataNode._children) {
+    dataNode.children = dataNode._children;
+    dataNode._children = null;
+  }
+  hideTooltip();
+  render(false, anchor);
+}
+
+function updateSummary(nodeCount) {
+  const hitsPart = totalHitsLoaded > 0 ? ` | Hits Loaded: ${totalHitsLoaded.toLocaleString()}` : "";
+  const hiddenPart = hiddenTaxIds.size > 0 ? ` | Hidden Clades: ${hiddenTaxIds.size}` : "";
+  document.getElementById("summaryText").textContent =
+    `Report: ${currentFileName} | Classified: ${totalClassified.toLocaleString()} | Parsed Taxa: ${nodeCount.toLocaleString()}${hitsPart}${hiddenPart}`;
+}
+
+function processNewFile(text, fileName = "report.tsv", isInitialLoad = false) {
+  currentRawText = text;
+  currentFileName = fileName;
+  const minHits = Math.max(1, parseInt(document.getElementById("minHits").value, 10) || 1);
+  const compact = document.getElementById("pruneSingle").checked;
+  const { root, nodeCount } = parseReport(text, minHits, compact);
+
+  if (!root) {
+    alert("Could not parse a valid Foldseek taxonomy tree from this file.");
+    return;
+  }
+
+  treeRootData = root;
+  parsedNodeCount = nodeCount;
+
+  if (isInitialLoad) {
+    hiddenTaxIds.clear();
+    updateResetButton();
+    const rankSel = document.getElementById("rankSelect");
+    if (nodeCount > 400) rankSel.value = "order";
+    else if (nodeCount > 120) rankSel.value = "family";
+    else rankSel.value = "none";
+  }
+
+  applyRankCollapse(treeRootData, document.getElementById("rankSelect").value);
+  document.getElementById("drop-overlay").classList.add("hidden");
+  updateSummary(nodeCount);
+  render(true);
+}
+
+function processHitsFile(text) {
+  parseHits(text);
+  if (totalHitsLoaded === 0) {
+    alert("No valid Foldseek hits with TaxIDs and E-values found in this file.");
+    return;
+  }
+
+  const slider = document.getElementById("evalueSlider");
+  slider.min = hasZeroEvalue ? (minLogExp - 1) : minLogExp;
+  slider.max = maxLogExp;
+  slider.value = maxLogExp;
+  evalueCutoff = Infinity;
+  document.getElementById("evalueInput").value = "All";
+  document.getElementById("evalueControl").style.display = "flex";
+  document.getElementById("covControl").style.display = "flex";
+  document.getElementById("colorMode").value = "evalue";
+  toggleStatsPanel(true);
+
+  if (treeRootData) {
+    updateSummary(parsedNodeCount);
+    render(false);
+  } else {
+    updateStatsPanel();
+  }
+}
+
+function applyEvalueFromInput() {
+  const input = document.getElementById("evalueInput");
+  const slider = document.getElementById("evalueSlider");
+  let raw = input.value.trim().toLowerCase();
+
+  if (raw === "" || raw === "all" || raw === "inf" || raw === "infinity") {
+    evalueCutoff = Infinity;
+    input.value = "All";
+    slider.value = maxLogExp;
+    render(false);
+    return;
+  }
+
+  raw = raw.replace(/^10\^/, "1e");
+  const val = Number(raw);
+  if (isNaN(val) || val < 0) {
+    input.value = evalueCutoff === Infinity ? "All" : formatEvalue(evalueCutoff);
+    return;
+  }
+
+  evalueCutoff = val;
+  input.value = formatEvalue(val);
+  if (val === 0) {
+    slider.value = slider.min;
+  } else {
+    const exp = Math.round(Math.log10(val));
+    slider.value = Math.max(minLogExp, Math.min(maxLogExp, exp));
+  }
+  render(false);
+}
+
+function svgEl(tag, attrs = {}, text = null) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== null && v !== undefined) el.setAttribute(k, String(v));
+  }
+  if (text !== null) el.textContent = text;
+  return el;
+}
+
+// Adobe Illustrator-friendly SVG Export:
+// - 100% explicit XML presentation attributes (no CSS <style> rules)
+// - fill="none" directly on every branch <path>
+// - stroke="none" and pure ASCII text with font-family="Arial" (zero missing-glyph dialogs)
+// - Real vector <polygon> arrows for collapsed branches and legend
+// - Clean editable layers: Background, Header, Tree_Branches, Tree_Nodes, Legend_and_Statistics
+function exportTreeWithLegendsSvg() {
+  if (!treeRootData) return;
+
+  const bbox = gZoom.node().getBBox();
+  if (!bbox.width || !bbox.height) return;
+
+  const treePad = 48;
+  const headerH = 58;
+  const hasHits = totalHitsLoaded > 0;
+  const stats = hasHits ? computeDomainStats() : null;
+  const colorMode = document.getElementById("colorMode").value;
+  const useEvalueColors = colorMode === "evalue" && hasHits;
+
+  const tableRowsCount = hasHits ? Math.max(1, stats.rows.length) : 0;
+  const extraMismatchLine = (hasHits && stats.positiveControl.mismatchNote) ? 16 : 0;
+  const footerH = hasHits
+    ? Math.max(225, 168 + tableRowsCount * 18 + extraMismatchLine)
+    : 128;
+
+  const minCanvasW = hasHits ? 920 : 640;
+  const canvasW = Math.ceil(Math.max(bbox.width + treePad * 2, minCanvasW));
+  const canvasH = Math.ceil(headerH + bbox.height + treePad * 2 + footerH + 24);
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const exportSvg = document.createElementNS(svgNS, "svg");
+  exportSvg.setAttribute("xmlns", svgNS);
+  exportSvg.setAttribute("version", "1.1");
+  exportSvg.setAttribute("viewBox", `0 0 ${canvasW} ${canvasH}`);
+  exportSvg.setAttribute("width", canvasW);
+  exportSvg.setAttribute("height", canvasH);
+
+  // Gradient definition for E-value bar
+  const defs = svgEl("defs");
+  const grad = svgEl("linearGradient", { id: "evalue-grad-export", x1: "0%", y1: "0%", x2: "100%", y2: "0%" });
+  grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#dc2626", "stop-opacity": "1" }));
+  grad.appendChild(svgEl("stop", { offset: "33%", "stop-color": "#f59e0b", "stop-opacity": "1" }));
+  grad.appendChild(svgEl("stop", { offset: "67%", "stop-color": "#10b981", "stop-opacity": "1" }));
+  grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#2563eb", "stop-opacity": "1" }));
+  defs.appendChild(grad);
+  exportSvg.appendChild(defs);
+
+  const fontBase = { "font-family": "Arial", stroke: "none" };
+
+  // Layer 1: Background
+  const gBg = svgEl("g", { id: "Background" });
+  gBg.appendChild(svgEl("rect", { x: 0, y: 0, width: canvasW, height: canvasH, fill: "#ffffff", stroke: "none" }));
+  exportSvg.appendChild(gBg);
+
+  // Layer 2: Header banner (pure ASCII)
+  const gHeader = svgEl("g", { id: "Header" });
+  gHeader.appendChild(svgEl("rect", { x: 0, y: 0, width: canvasW, height: headerH, fill: "#0f172a", stroke: "none" }));
+  gHeader.appendChild(svgEl("text", {
+    ...fontBase, x: 24, y: 24, fill: "#f8fafc", "font-size": "15", "font-weight": "700"
+  }, `Foldseek Taxonomy Tree - ${currentFileName}`));
+
+  const layoutLabel = document.getElementById("layoutSelect").selectedOptions[0].text;
+  const colorLabel = document.getElementById("colorMode").selectedOptions[0].text;
+  const rankLabel = document.getElementById("rankSelect").selectedOptions[0].text;
+  const minHitsVal = document.getElementById("minHits").value;
+  const evText = formatCutoffLabel(evalueCutoff, true);
+  const metaParts = [
+    `Layout: ${layoutLabel}`,
+    `Color: ${colorLabel}`,
+    `Collapse: ${rankLabel}`,
+    `Min Clade Hits: ${minHitsVal}`
+  ];
+  if (hasHits) metaParts.push(`E-val: ${evText}`, `Min Cov: >= ${minCovCutoff}%`);
+  if (hiddenTaxIds.size > 0) metaParts.push(`Hidden Clades: ${hiddenTaxIds.size}`);
+
+  gHeader.appendChild(svgEl("text", {
+    ...fontBase, x: 24, y: 44, fill: "#cbd5e1", "font-size": "11", "font-weight": "400"
+  }, metaParts.join("  |  ")));
+  exportSvg.appendChild(gHeader);
+
+  // Layer 3: Tree Branches (explicit fill="none" & hex stroke on every path)
+  const treeOffsetX = (canvasW - bbox.width) / 2 - bbox.x;
+  const treeOffsetY = headerH + treePad - bbox.y;
+  const treeTransform = `translate(${treeOffsetX.toFixed(2)},${treeOffsetY.toFixed(2)})`;
+
+  const gExportLinks = svgEl("g", { id: "Tree_Branches", transform: treeTransform });
+  gZoom.selectAll("#Tree_Branches path").each(function() {
+    const src = this;
+    const isDim = src.classList.contains("dimmed");
+    const strokeCol = src.getAttribute("stroke") || "#cbd5e1";
+    const strokeW = src.getAttribute("stroke-width") || (src.classList.contains("highlighted") ? "2.3" : "1.4");
+    const attrs = {
+      d: src.getAttribute("d"),
+      fill: "none",
+      stroke: strokeCol,
+      "stroke-width": strokeW,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    };
+    if (isDim) attrs["stroke-opacity"] = "0.18";
+    gExportLinks.appendChild(svgEl("path", attrs));
+  });
+  exportSvg.appendChild(gExportLinks);
+
+  // Layer 4: Tree Nodes (circle + vector collapse arrow + crisp unstroked Arial text)
+  const gExportNodes = svgEl("g", { id: "Tree_Nodes", transform: treeTransform });
+  gZoom.selectAll("#Tree_Nodes g.node").each(function() {
+    const srcNode = this;
+    const isDim = srcNode.classList.contains("dimmed");
+    const nodeAttrs = { transform: srcNode.getAttribute("transform") };
+    if (isDim) nodeAttrs.opacity = "0.24";
+    const ng = svgEl("g", nodeAttrs);
+
+    const dot = srcNode.querySelector("circle.dot");
+    if (dot) {
+      ng.appendChild(svgEl("circle", {
+        r: dot.getAttribute("r"),
+        fill: dot.getAttribute("fill") || "#ffffff",
+        stroke: dot.getAttribute("stroke") || "#64748b",
+        "stroke-width": dot.getAttribute("stroke-width") || "2"
+      }));
+    }
+
+    const arrow = srcNode.querySelector("polygon.collapse-arrow");
+    if (arrow) {
+      ng.appendChild(svgEl("polygon", {
+        points: arrow.getAttribute("points"),
+        fill: arrow.getAttribute("fill") || "#334155",
+        stroke: "none"
+      }));
+    }
+
+    const txt = srcNode.querySelector("text");
+    if (txt) {
+      const txtAttrs = {
+        ...fontBase,
+        x: txt.getAttribute("x") || "0",
+        y: txt.getAttribute("y") || "0",
+        dy: txt.getAttribute("dy") || "0",
+        "text-anchor": txt.getAttribute("text-anchor") || "start",
+        fill: "#1e293b",
+        "font-size": "11",
+        "font-weight": txt.getAttribute("font-weight") || "400"
+      };
+      const rot = txt.getAttribute("transform");
+      if (rot) txtAttrs.transform = rot;
+      ng.appendChild(svgEl("text", txtAttrs, txt.textContent));
+    }
+    gExportNodes.appendChild(ng);
+  });
+  exportSvg.appendChild(gExportNodes);
+
+  // Layer 5: Legend & Statistics Footer (pure ASCII + vector shapes)
+  const gFooter = svgEl("g", { id: "Legend_and_Statistics" });
+  const footerY = headerH + bbox.height + treePad * 2;
+  const footerBoxW = canvasW - 40;
+  gFooter.appendChild(svgEl("rect", {
+    x: 20, y: footerY, width: footerBoxW, height: footerH,
+    rx: 8, ry: 8, fill: "#f8fafc", stroke: "#cbd5e1", "stroke-width": "1"
+  }));
+
+  // Left Column: Color Legend + Vector Marker Key + Proportion Bar
+  const lx = 38;
+  let ly = footerY + 24;
+
+  if (useEvalueColors) {
+    const leftBound = hasZeroEvalue ? "0 (Best)" : `1e${minLogExp} (Best)`;
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: lx, y: ly, fill: "#0f172a", "font-size": "12", "font-weight": "700" },
+      `Color Scale: Best E-value (${evText}, Cov >= ${minCovCutoff}%)`));
+    ly += 10;
+    gFooter.appendChild(svgEl("rect", {
+      x: lx, y: ly, width: 240, height: 12, rx: 3, ry: 3, fill: "url(#evalue-grad-export)", stroke: "none"
+    }));
+    ly += 24;
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: lx, y: ly, fill: "#475569", "font-size": "10" }, leftBound));
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: lx + 120, y: ly, fill: "#475569", "font-size": "10", "text-anchor": "middle" }, "Mid"));
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: lx + 240, y: ly, fill: "#475569", "font-size": "10", "text-anchor": "end" }, `1e${maxLogExp} (Weak)`));
+    ly += 18;
+    gFooter.appendChild(svgEl("circle", { cx: lx + 5, cy: ly - 3, r: 4.5, fill: "#cbd5e1", stroke: "none" }));
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: lx + 16, y: ly, fill: "#334155", "font-size": "10.5" }, "No hit passing E-value / Coverage filter"));
+  } else {
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: lx, y: ly, fill: "#0f172a", "font-size": "12", "font-weight": "700" }, "Domain Color Key"));
+    ly += 18;
+    DOMAIN_LIST.forEach((dom, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const dx = lx + col * 125;
+      const dy = ly + row * 17;
+      gFooter.appendChild(svgEl("circle", { cx: dx + 5, cy: dy - 3.5, r: 4.5, fill: DOMAIN_COLORS[dom], stroke: "none" }));
+      gFooter.appendChild(svgEl("text", { ...fontBase, x: dx + 16, y: dy, fill: "#1e293b", "font-size": "11" }, dom));
+    });
+    ly += 52;
+  }
+
+  // Vector marker key (hollow circle, solid circle, vector triangle)
+  ly += 18;
+  gFooter.appendChild(svgEl("circle", { cx: lx + 4, cy: ly - 3.5, r: 3.5, fill: "#ffffff", stroke: "#475569", "stroke-width": "1.5" }));
+  gFooter.appendChild(svgEl("text", { ...fontBase, x: lx + 12, y: ly, fill: "#64748b", "font-size": "10" }, "Expanded"));
+  gFooter.appendChild(svgEl("circle", { cx: lx + 72, cy: ly - 3.5, r: 3.5, fill: "#475569", stroke: "#475569", "stroke-width": "1.5" }));
+  gFooter.appendChild(svgEl("text", { ...fontBase, x: lx + 80, y: ly, fill: "#64748b", "font-size": "10" }, "Direct hit"));
+  gFooter.appendChild(svgEl("polygon", { points: `${lx + 138},${ly - 7} ${lx + 144},${ly - 3.5} ${lx + 138},${ly}`, fill: "#475569", stroke: "none" }));
+  gFooter.appendChild(svgEl("text", { ...fontBase, x: lx + 149, y: ly, fill: "#64748b", "font-size": "10" }, "Collapsed clade"));
+
+  if (hasHits) {
+    ly += 22;
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: lx, y: ly, fill: "#0f172a", "font-size": "11", "font-weight": "700" },
+      `Visible Passing Hits: ${stats.totalPass} / ${totalHitsLoaded}`));
+    ly += 8;
+    const barW = 240;
+    gFooter.appendChild(svgEl("rect", { x: lx, y: ly, width: barW, height: 12, rx: 4, ry: 4, fill: "#e2e8f0", stroke: "none" }));
+    let segX = lx;
+    for (const r of stats.rows) {
+      const segW = (r.pct / 100) * barW;
+      gFooter.appendChild(svgEl("rect", { x: segX, y: ly, width: segW, height: 12, fill: r.color, stroke: "none" }));
+      segX += segW;
+    }
+
+    // Right Column: Domain Breakdown + Step 1 Positive Control + Step 2 Remaining-Two Comparison
+    const rx = 325;
+    let ry = footerY + 24;
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: rx, y: ry, fill: "#0f172a", "font-size": "12", "font-weight": "700" },
+      "Domain Breakdown (Visible Tree)"));
+
+    ry += 20;
+    const cols = [
+      { label: "Domain", x: rx, anchor: "start" },
+      { label: "Hits (%)", x: rx + 185, anchor: "end" },
+      { label: "Best E-val", x: rx + 275, anchor: "end" },
+      { label: "Median E-val", x: rx + 380, anchor: "end" },
+      { label: "Med Bits (IQR)", x: rx + 545, anchor: "end" }
+    ];
+    for (const c of cols) {
+      gFooter.appendChild(svgEl("text", {
+        ...fontBase, x: c.x, y: ry, fill: "#64748b", "font-size": "10.5", "font-weight": "700", "text-anchor": c.anchor
+      }, c.label));
+    }
+    ry += 6;
+    gFooter.appendChild(svgEl("line", { x1: rx, y1: ry, x2: rx + 550, y2: ry, stroke: "#cbd5e1", "stroke-width": "1" }));
+
+    const pc = stats.positiveControl;
+    const og = stats.outgroup;
+
+    if (stats.rows.length === 0) {
+      ry += 18;
+      gFooter.appendChild(svgEl("text", { ...fontBase, x: rx, y: ry, fill: "#94a3b8", "font-size": "11" }, "No hits pass current filters."));
+    } else {
+      for (const r of stats.rows) {
+        ry += 18;
+        const isHome = r.domain === pc.domain;
+        gFooter.appendChild(svgEl("circle", { cx: rx + 5, cy: ry - 3.5, r: 4, fill: r.color, stroke: "none" }));
+        gFooter.appendChild(svgEl("text", { ...fontBase, x: rx + 15, y: ry, fill: "#0f172a", "font-size": "11", "font-weight": "700" },
+          isHome ? `${r.domain} (Pos. Ctrl)` : r.domain));
+        gFooter.appendChild(svgEl("text", { ...fontBase, x: cols[1].x, y: ry, fill: "#1e293b", "font-size": "11", "text-anchor": "end" }, `${r.count} (${r.pct.toFixed(1)}%)`));
+        gFooter.appendChild(svgEl("text", { ...fontBase, x: cols[2].x, y: ry, fill: "#1e293b", "font-size": "11", "text-anchor": "end" }, formatEvalue(r.bestEv)));
+        gFooter.appendChild(svgEl("text", { ...fontBase, x: cols[3].x, y: ry, fill: "#1e293b", "font-size": "11", "text-anchor": "end" }, formatEvalue(r.medEv)));
+        gFooter.appendChild(svgEl("text", { ...fontBase, x: cols[4].x, y: ry, fill: "#1e293b", "font-size": "11", "text-anchor": "end" }, `${Math.round(r.medBits)} (${Math.round(r.q1Bits)}-${Math.round(r.q3Bits)})`));
+      }
+    }
+
+    // Step 1: Positive Control
+    ry += 16;
+    gFooter.appendChild(svgEl("line", { x1: rx, y1: ry, x2: rx + 550, y2: ry, stroke: "#cbd5e1", "stroke-width": "1" }));
+    ry += 18;
+    const pcText = pc.n > 0
+      ? `Step 1 - Positive Control (${pc.domain}): Best E = ${formatEvalue(pc.bestEv)} | E=0 hits: ${pc.zeroCount} | Best Bits = ${pc.bestBits} | n = ${pc.n}`
+      : `Step 1 - Positive Control (${pc.domain}): No passing hits under current filters.`;
+    gFooter.appendChild(svgEl("text", { ...fontBase, x: rx, y: ry, fill: pc.color, "font-size": "11", "font-weight": "700" }, pcText));
+
+    if (pc.mismatchNote) {
+      ry += 15;
+      gFooter.appendChild(svgEl("text", { ...fontBase, x: rx, y: ry, fill: "#b45309", "font-size": "10" }, pc.mismatchNote));
+    }
+
+    // Step 2: Remaining-Two Comparison
+    ry += 18;
+    if (og.valid) {
+      gFooter.appendChild(svgEl("text", { ...fontBase, x: rx, y: ry, fill: "#0f172a", "font-size": "11" },
+        `Step 2 - Remaining-Two (${og.domA} n=${og.nA}, med=${og.medA} vs ${og.domB} n=${og.nB}, med=${og.medB}): U = ${og.u}, P(${og.domA}>${og.domB}) = ${og.winRateA}%, p = ${og.pStr}`));
+      ry += 16;
+      gFooter.appendChild(svgEl("text", { ...fontBase, x: rx, y: ry, fill: og.color, "font-size": "11", "font-weight": "700" }, og.verdict));
+    } else {
+      gFooter.appendChild(svgEl("text", { ...fontBase, x: rx, y: ry, fill: "#64748b", "font-size": "10.5" },
+        `Step 2 - Remaining-Two (${og.domA} vs ${og.domB}): requires >= 2 visible passing hits in each domain (${og.domA} n=${og.nA}, ${og.domB} n=${og.nB}).`));
+    }
+  }
+
+  exportSvg.appendChild(gFooter);
+
+  const serializer = new XMLSerializer();
+  const source = '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(exportSvg);
+  const blob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const baseName = currentFileName.replace(/\.[^.]+$/, "");
+  a.href = url;
+  a.download = `${baseName}_taxonomy_tree.svg`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Event Listeners
+document.getElementById("fileInput").addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = evt => processNewFile(evt.target.result, file.name, true);
+  reader.readAsText(file);
+});
+
+document.getElementById("hitsInput").addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = evt => processHitsFile(evt.target.result);
+  reader.readAsText(file);
+});
+
+const wrap = document.getElementById("canvas-wrap");
+wrap.addEventListener("dragover", e => { e.preventDefault(); });
+wrap.addEventListener("drop", e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = evt => {
+    const firstLine = evt.target.result.split(/\r?\n/)[0] || "";
+    if (firstLine.split("\t").length >= 13) processHitsFile(evt.target.result);
+    else processNewFile(evt.target.result, file.name, true);
+  };
+  reader.readAsText(file);
+});
+
+document.getElementById("layoutSelect").addEventListener("change", () => render(true));
+document.getElementById("colorMode").addEventListener("change", () => render(false));
+
+// E-value slider <-> text input sync (with exact 0 support)
+document.getElementById("evalueSlider").addEventListener("input", e => {
+  const exp = parseInt(e.target.value, 10);
+  if (exp >= maxLogExp) {
+    evalueCutoff = Infinity;
+    document.getElementById("evalueInput").value = "All";
+  } else if (hasZeroEvalue && exp <= minLogExp - 1) {
+    evalueCutoff = 0;
+    document.getElementById("evalueInput").value = "0";
+  } else {
+    evalueCutoff = Math.pow(10, exp);
+    document.getElementById("evalueInput").value = `1e${exp}`;
+  }
+  render(false);
+});
+document.getElementById("evalueInput").addEventListener("change", applyEvalueFromInput);
+document.getElementById("evalueInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    applyEvalueFromInput();
+    e.target.blur();
+  }
+});
+
+// Min Cov% slider <-> numeric input sync
+document.getElementById("minCovSlider").addEventListener("input", e => {
+  minCovCutoff = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+  document.getElementById("minCov").value = minCovCutoff;
+  render(false);
+});
+document.getElementById("minCov").addEventListener("input", e => {
+  minCovCutoff = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+  document.getElementById("minCovSlider").value = minCovCutoff;
+  render(false);
+});
+
+document.getElementById("rankSelect").addEventListener("change", () => {
+  applyRankCollapse(treeRootData, document.getElementById("rankSelect").value);
+  render(true);
+});
+document.getElementById("minHits").addEventListener("change", () => processNewFile(currentRawText, currentFileName, false));
+document.getElementById("pruneSingle").addEventListener("change", () => processNewFile(currentRawText, currentFileName, false));
+document.getElementById("toggleStatsBtn").addEventListener("click", () => toggleStatsPanel());
+document.getElementById("fitBtn").addEventListener("click", fitToScreen);
+document.getElementById("resetBtn").addEventListener("click", resetAll);
+document.getElementById("downloadFastaBtn").addEventListener("click", () => downloadFasta());
+document.getElementById("exportSvgBtn").addEventListener("click", exportTreeWithLegendsSvg);
+
+updateLegend();
+</script>
+</body>
+</html>
